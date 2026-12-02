@@ -66,6 +66,7 @@ router.get('/mine', protect, async (req, res) => {
   }
 });
 
+
 router.get('/equipment/:id', protect, async (req, res) => {
   try {
     const today = new Date().toISOString().slice(0, 10);
@@ -84,6 +85,31 @@ router.get('/equipment/:id', protect, async (req, res) => {
     res.status(500).json({ message: 'Erreur serveur' });
   }
 });
+router.get('/calendar/:equipmentId', protect, async (req, res) => {
+  try {
+    const { year, month } = req.query; // month: 1..12
+    const y = parseInt(year) || new Date().getFullYear();
+    const m = parseInt(month) || new Date().getMonth() + 1;
+    const first = `${y}-${String(m).padStart(2, '0')}-01`;
+    const last = new Date(y, m, 0).toISOString().slice(0, 10);
+
+    const rows = await Reservation.findAll({
+      attributes: ['id', 'start_date', 'end_date'],
+      where: {
+        equipment_id: req.params.equipmentId,
+        status: 'active',
+        start_date: { [Op.lte]: last },
+        end_date: { [Op.gte]: first },
+      },
+      order: [['start_date', 'ASC']],
+    });
+    res.json(rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Erreur serveur' });
+  }
+});
+
 
 router.get('/', protect, authorize('admin'), async (req, res) => {
   try {
@@ -117,6 +143,20 @@ router.put('/:id/cancel', protect, async (req, res) => {
     }
     await r.update({ status: 'cancelled' });
     res.json({ message: 'Réservation annulée ✅' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Erreur serveur' });
+  }
+});
+router.delete('/:id', protect, async (req, res) => {
+  try {
+    const r = await Reservation.findByPk(req.params.id);
+    if (!r) return res.status(404).json({ message: 'Réservation introuvable' });
+    if (r.user_id !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Accès refusé' });
+    }
+    await r.destroy();
+    res.json({ message: 'Réservation supprimée ✅' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Erreur serveur' });
